@@ -2,3 +2,6 @@
 	path = cva6
 	url = git@github.com:davidschrammel/cva6.git
 	branch = spearv
+[submodule "buildroot"]
+	path = buildroot
+	url = https://github.com/buildroot/buildroot.git
