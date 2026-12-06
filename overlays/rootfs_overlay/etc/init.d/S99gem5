@@ -1,0 +1,8 @@
+#!/bin/sh
+if [ "$1" = "start" ] && [ -x /usr/bin/m5 ]; then
+    /usr/bin/m5 readfile > /tmp/gem5_script.sh 2>/dev/null
+    if [ -s /tmp/gem5_script.sh ]; then
+        chmod +x /tmp/gem5_script.sh
+        /bin/sh /tmp/gem5_script.sh
+    fi
+fi

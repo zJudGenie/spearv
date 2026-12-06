@@ -1,0 +1,3 @@
+overlays/rootfs_overlay/root/
+overlays/rootfs_overlay/usr/bin/
+overlays/tests/
