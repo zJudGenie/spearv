@@ -1,4 +1,5 @@
 __pycache__/
+build*/
 images/
 overlays/rootfs_overlay/root/
 overlays/rootfs_overlay/usr/bin/

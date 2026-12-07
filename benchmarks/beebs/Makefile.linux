@@ -1,0 +1,67 @@
+# Makefile for BEEBS Benchmark Suite on Linux (Baseline & SPEAR-V Enclave)
+# Builds Linux userspace ELF binaries for 1:1 Baseline vs SPEAR-V evaluation.
+
+BENCHMARKS := nsichneu compress insertsort dijkstra bubblesort tarai statemate qsort
+
+WORK_DIR       ?= $(HOME)/Scaricati/spearv-br-build
+CROSS_GCC      ?= $(WORK_DIR)/output/host/opt/ext-toolchain/bin/riscv64-buildroot-linux-gnu-gcc
+RUNSUPPORT_DIR ?= ../../runtime
+TAG_MODE       ?= 2
+BUILD_DIR      := build_linux
+OUT_DIR        := ../../overlays/rootfs_overlay/root/beebs
+
+# Calibrated iteration counts (shared with bare-metal Makefile)
+ITERS_nsichneu   := 40
+ITERS_compress   := 60
+ITERS_insertsort := 400
+ITERS_dijkstra   := 1
+ITERS_bubblesort := 4
+ITERS_tarai      := 400
+ITERS_statemate  := 150
+ITERS_qsort      := 150
+
+CFLAGS     := -march=rv64gc -mabi=lp64d -O1 -fno-pic -mcmodel=medany \
+              -fno-stack-protector -fno-common -falign-functions=64 \
+              -I. -I$(RUNSUPPORT_DIR) -include config.h -DSPEARV_TAG_MODE=$(TAG_MODE)
+LDFLAGS_SV := -no-pie -Wl,--no-relax -Wl,-T,link_linux_enclave.lds
+LDFLAGS_BL := -no-pie -Wl,--no-relax
+
+BASELINE_BINS := $(patsubst %,$(OUT_DIR)/beebs_%_baseline,$(BENCHMARKS))
+SPEARV_BINS   := $(patsubst %,$(OUT_DIR)/beebs_%_spearv,$(BENCHMARKS))
+TAGINIT_BIN   := $(OUT_DIR)/spearv_taginit
+
+.PHONY: all clean $(BENCHMARKS)
+
+all: $(TAGINIT_BIN) $(BASELINE_BINS) $(SPEARV_BINS)
+
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
+
+$(OUT_DIR):
+	mkdir -p $(OUT_DIR)
+
+$(BUILD_DIR)/support_linux.o: support.c | $(BUILD_DIR)
+	$(CROSS_GCC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/%_linux_bench.o: src/%.c | $(BUILD_DIR)
+	$(CROSS_GCC) $(CFLAGS) -c $< -o $@
+
+$(TAGINIT_BIN): $(RUNSUPPORT_DIR)/spearv_taginit.c | $(OUT_DIR)
+	$(CROSS_GCC) $(CFLAGS) $(LDFLAGS_BL) $< -o $@
+
+$(BUILD_DIR)/main_%_linux_baseline.o: main_beebs_linux_baseline.c | $(BUILD_DIR)
+	$(CROSS_GCC) $(CFLAGS) -DBENCH_NAME=\"$*\" -DBENCH_ITERS=$(ITERS_$*) -c $< -o $@
+
+$(BUILD_DIR)/main_%_linux_spearv.o: main_beebs_linux_spearv.c | $(BUILD_DIR)
+	$(CROSS_GCC) $(CFLAGS) -DBENCH_NAME=\"$*\" -DBENCH_ITERS=$(ITERS_$*) -c $< -o $@
+
+$(OUT_DIR)/beebs_%_baseline: $(BUILD_DIR)/main_%_linux_baseline.o $(BUILD_DIR)/support_linux.o $(BUILD_DIR)/%_linux_bench.o | $(OUT_DIR)
+	$(CROSS_GCC) $(CFLAGS) $(LDFLAGS_BL) $(BUILD_DIR)/main_$*_linux_baseline.o $(BUILD_DIR)/support_linux.o $(BUILD_DIR)/$*_linux_bench.o -o $@
+
+$(OUT_DIR)/beebs_%_spearv: $(BUILD_DIR)/main_%_linux_spearv.o $(BUILD_DIR)/support_linux.o $(BUILD_DIR)/%_linux_bench.o link_linux_enclave.lds | $(OUT_DIR)
+	$(CROSS_GCC) $(CFLAGS) $(LDFLAGS_SV) $(BUILD_DIR)/main_$*_linux_spearv.o $(BUILD_DIR)/support_linux.o $(BUILD_DIR)/$*_linux_bench.o -o $@
+
+$(BENCHMARKS): %: $(OUT_DIR)/beebs_%_baseline $(OUT_DIR)/beebs_%_spearv
+
+clean:
+	rm -rf $(BUILD_DIR) $(OUT_DIR)
