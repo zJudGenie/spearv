@@ -101,8 +101,12 @@ $(BUILD_DIR)/sm_platform.o: $(RUNSUPPORT_DIR)/sm_platform.c | $(BUILD_DIR)
 $(BUILD_DIR)/support.o: support.c | $(BUILD_DIR)
 	$(GCC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/%_bench_target.o: src/%.c | $(BUILD_DIR)
-	$(GCC) $(CFLAGS) -c $< -o $@
+.SECONDEXPANSION:
+$(BUILD_DIR)/dijkstra_bench_target.o: beebs/src/dijkstra/dijkstra_small.c | $(BUILD_DIR)
+	$(GCC) $(CFLAGS) -DITERS_dijkstra=$(ITERS_dijkstra) -c $< -o $@
+
+$(BUILD_DIR)/%_bench_target.o: beebs/src/$$*/$$*.c | $(BUILD_DIR)
+	$(GCC) $(CFLAGS) -DITERS_$*=$(ITERS_$*) -c $< -o $@
 
 $(BUILD_DIR)/main_%_baseline.o: main_beebs_baseline.c | $(BUILD_DIR)
 	$(GCC) $(CFLAGS) -DBENCH_NAME=\"$*\" -DBENCH_ITERS=$(ITERS_$*) -c $< -o $@

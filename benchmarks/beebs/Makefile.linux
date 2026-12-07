@@ -43,8 +43,12 @@ $(OUT_DIR):
 $(BUILD_DIR)/support_linux.o: support.c | $(BUILD_DIR)
 	$(CROSS_GCC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/%_linux_bench.o: src/%.c | $(BUILD_DIR)
-	$(CROSS_GCC) $(CFLAGS) -c $< -o $@
+.SECONDEXPANSION:
+$(BUILD_DIR)/dijkstra_linux_bench.o: beebs/src/dijkstra/dijkstra_small.c | $(BUILD_DIR)
+	$(CROSS_GCC) $(CFLAGS) -DITERS_dijkstra=$(ITERS_dijkstra) -c $< -o $@
+
+$(BUILD_DIR)/%_linux_bench.o: beebs/src/$$*/$$*.c | $(BUILD_DIR)
+	$(CROSS_GCC) $(CFLAGS) -DITERS_$*=$(ITERS_$*) -c $< -o $@
 
 $(TAGINIT_BIN): $(RUNSUPPORT_DIR)/spearv_taginit.c | $(OUT_DIR)
 	$(CROSS_GCC) $(CFLAGS) $(LDFLAGS_BL) $< -o $@
