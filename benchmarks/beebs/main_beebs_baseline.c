@@ -19,41 +19,60 @@
 #define BENCH_ITERS 1
 #endif
 
+#ifndef TRIALS
+#define TRIALS 3
+#endif
+
 extern void sm_platform_init(uint64_t dram_base, uint64_t dram_size);
 extern pte_t* root_page_table;
 extern char _enclave_stack_top[];
 extern char _normal_stack_top[];
 
 static const char str_bench_name[]  NORMAL_RODATA = BENCH_NAME;
-static const char str_header1[]     NORMAL_RODATA = "\n=======================================================\n";
-static const char str_header2[]     NORMAL_RODATA = "  BEEBS BENCHMARK: ";
-static const char str_header3[]     NORMAL_RODATA = " (BASELINE - Sv39 Paging, MTAG0)\n";
-static const char str_header4[]     NORMAL_RODATA = "  Protection: None (Standard Sv39 Virtual Memory)\n";
-static const char str_header5[]     NORMAL_RODATA = "=======================================================\n";
-static const char str_exit_res[]    NORMAL_RODATA = "[BEEBS-BASELINE] Benchmark Result: ";
-static const char str_exit_ver[]    NORMAL_RODATA = "[BEEBS-BASELINE] Verification: ";
-static const char str_exit_pass[]   NORMAL_RODATA = "PASSED (Result Validated)\n";
-static const char str_exit_fail[]   NORMAL_RODATA = "FAILED / UNVERIFIED\n";
-static const char str_exit_cyc[]    NORMAL_RODATA = "[BEEBS-BASELINE] Total CPU Cycles: ";
+static const char str_mode_plain[]  NORMAL_RODATA = "[MODE] PLAIN ./beebs-";
+static const char str_trial[]       NORMAL_RODATA = " trial=";
+static const char str_slash[]       NORMAL_RODATA = "/";
+static const char str_beebs_iters[] NORMAL_RODATA = "[BEEBS] iters=";
+static const char str_start_cyc[]   NORMAL_RODATA = " start_cycles=";
+static const char str_split_cyc[]   NORMAL_RODATA = " split_cycles=";
+static const char str_end_cyc[]     NORMAL_RODATA = " end_cycles=";
+static const char str_ft_cyc[]      NORMAL_RODATA = " first_touch_cycles=";
+static const char str_ss_cyc[]      NORMAL_RODATA = " steady_cycles=";
+static const char str_bench_cyc[]   NORMAL_RODATA = " bench_cycles=";
+static const char str_pass[]        NORMAL_RODATA = "[PASS] ./beebs-";
+static const char str_fail[]        NORMAL_RODATA = "[FAIL] ./beebs-";
 static const char str_nl[]          NORMAL_RODATA = "\n";
-static const char str_footer[]      NORMAL_RODATA = "=======================================================\n\n";
 
-void NORMAL_TEXT __attribute__((noinline)) baseline_exit(int result, int correct, uint64_t total_cycles) {
-    print_str(str_exit_res);
-    print_num((uint64_t)result);
+static void NORMAL_TEXT print_beebs_line(
+    uint64_t iters, uint64_t start_c, uint64_t split_c, uint64_t end_c) {
+    uint64_t ft = split_c - start_c;
+    uint64_t ss = (iters > 1) ? (end_c - split_c) : 0;
+    uint64_t tot = end_c - start_c;
+    print_str(str_beebs_iters);
+    print_num(iters);
+    print_str(str_start_cyc);
+    print_num(start_c);
+    print_str(str_split_cyc);
+    print_num(split_c);
+    print_str(str_end_cyc);
+    print_num(end_c);
+    print_str(str_ft_cyc);
+    print_num(ft);
+    print_str(str_ss_cyc);
+    print_num(ss);
+    print_str(str_bench_cyc);
+    print_num(tot);
     print_str(str_nl);
-    print_str(str_exit_ver);
-    if (correct == 1) {
-        print_str(str_exit_pass);
+}
+
+void NORMAL_TEXT __attribute__((noinline)) baseline_exit(int all_correct) {
+    if (all_correct) {
+        print_str(str_pass);
     } else {
-        print_str(str_exit_fail);
+        print_str(str_fail);
     }
-
-    print_str(str_exit_cyc);
-    print_num(total_cycles);
+    print_str(str_bench_name);
     print_str(str_nl);
-    print_str(str_footer);
-
     m5_exit(0);
 }
 
@@ -66,29 +85,50 @@ void __attribute__((section(".text.enclave_entry"), aligned(64), noinline)) run_
     benchmark();
     initialise_benchmark();
 
-    /* Isolated measurement window for benchmark() loop */
-    m5_reset_stats(0, 0);
-    uint64_t start_cycles = get_cycles();
+    int all_correct = 1;
+    for (int t = 1; t <= TRIALS; t++) {
+        print_str(str_mode_plain);
+        print_str(str_bench_name);
+        print_str(str_trial);
+        print_num((uint64_t)t);
+        print_str(str_slash);
+        print_num((uint64_t)TRIALS);
+        print_str(str_nl);
 
-    int result = 0;
-    for (int _iter = 0; _iter < BENCH_ITERS; _iter++) {
-        initialise_benchmark();
-        result = benchmark();
+        if (t == 1) {
+            m5_reset_stats(0, 0);
+        }
+        uint64_t start_cycles = get_cycles();
+
+        int result = 0;
+        if (BENCH_ITERS > 0) {
+            initialise_benchmark();
+            result = benchmark();
+        }
+        uint64_t split_cycles = get_cycles();
+
+        for (int _iter = 1; _iter < BENCH_ITERS; _iter++) {
+            initialise_benchmark();
+            result = benchmark();
+        }
+
+        uint64_t end_cycles = get_cycles();
+        if (t == 1) {
+            m5_dump_stats(0, 0);
+        }
+
+        int correct = verify_benchmark(result);
+        if (correct != 1) {
+            all_correct = 0;
+        }
+        print_beebs_line((uint64_t)BENCH_ITERS, start_cycles, split_cycles, end_cycles);
     }
 
-    uint64_t end_cycles = get_cycles();
-    m5_dump_stats(0, 0);
-
-    uint64_t total_cycles = end_cycles - start_cycles;
-    int correct = verify_benchmark(result);
-
-    register uint64_t a0 asm("a0") = (uint64_t)result;
-    register uint64_t a1 asm("a1") = (uint64_t)correct;
-    register uint64_t a2 asm("a2") = total_cycles;
+    register uint64_t a0 asm("a0") = (uint64_t)all_correct;
     asm volatile (
         "la sp, _normal_stack_top\n"
-        "jr %3\n"
-        : "+r"(a0), "+r"(a1), "+r"(a2)
+        "jr %1\n"
+        : "+r"(a0)
         : "r"(baseline_exit)
         : "memory"
     );
@@ -110,13 +150,6 @@ void NORMAL_TEXT init_first_hart(uintptr_t hartid, uintptr_t dtb) {
 
     /* Initialize platform & Sv39 page tables (64MB DRAM @ 0x80000000, MTAG0) */
     sm_platform_init(0x80000000ULL, 64ULL * 1024ULL * 1024ULL);
-
-    print_str(str_header1);
-    print_str(str_header2);
-    print_str(str_bench_name);
-    print_str(str_header3);
-    print_str(str_header4);
-    print_str(str_header5);
 
     /* Enable Sv39 paging in SATP */
     uintptr_t satp_val = ((uintptr_t)root_page_table >> RISCV_PGSHIFT) | SATP_MODE_CHOICE;

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "support.h"
@@ -116,37 +117,67 @@ static inline uint64_t sm_call7(
  * Enclave entry point placed at __enclave_start (.text.enclave_entry).
  * Calls only functions inside support_linux.o and <bench>_linux_bench.o.
  */
+static volatile int g_trial_idx __attribute__((section(".data.enclave"))) = 0;
+
 void __attribute__((section(".text.enclave_entry"), aligned(64), noinline))
 run_beebs_enclave(void) {
     initialise_board();
     initialise_benchmark();
 
-    /* Warm-up run inside enclave */
-    benchmark();
-    initialise_benchmark();
+    if (g_trial_idx == 0) {
+        /* Warm-up run inside enclave */
+        benchmark();
+        initialise_benchmark();
 
-    /* Isolated measurement window */
-    m5_reset_stats(0, 0);
+        register uint64_t a0 asm("a0") = EEXIT;
+        register uint64_t a1 asm("a1") = (1ULL << 63);
+        asm volatile(".word 0x7b" : "+r"(a0) : "r"(a1) : "memory");
+        __builtin_unreachable();
+    }
+
+    if (g_trial_idx == 1) {
+        m5_reset_stats(0, 0);
+    }
     uint64_t start_cycles = get_cycles();
     int result = 0;
-    for (int _iter = 0; _iter < BENCH_ITERS; _iter++) {
+    if (BENCH_ITERS > 0) {
+        initialise_benchmark();
+        result = benchmark();
+    }
+    uint64_t split_cycles = get_cycles();
+
+    for (int _iter = 1; _iter < BENCH_ITERS; _iter++) {
         initialise_benchmark();
         result = benchmark();
     }
     uint64_t end_cycles = get_cycles();
-    m5_dump_stats(0, 0);
+    if (g_trial_idx == 1) {
+        m5_dump_stats(0, 0);
+    }
 
-    uint64_t total_cycles = end_cycles - start_cycles;
+    uint64_t first_touch = split_cycles - start_cycles;
+    uint64_t steady = (BENCH_ITERS > 1) ? (end_cycles - split_cycles) : 0;
     int correct = verify_benchmark(result);
 
+    /* Pack (correct[63], start_lo[62:47], first_touch[46:24], steady[23:0]) */
     uint64_t packed_ret = ((uint64_t)(correct & 1) << 63) |
-                          ((uint64_t)(result & 0x7fff) << 48) |
-                          (total_cycles & 0xffffffffffffULL);
+                          ((start_cycles & 0xFFFFULL) << 47) |
+                          ((first_touch & 0x7FFFFFULL) << 24) |
+                          (steady & 0xFFFFFFULL);
 
     register uint64_t a0 asm("a0") = EEXIT;
     register uint64_t a1 asm("a1") = packed_ret;
     asm volatile(".word 0x7b" : "+r"(a0) : "r"(a1) : "memory");
     __builtin_unreachable();
+}
+
+static int get_trials(void) {
+    const char *env = getenv("TRIALS");
+    if (!env || !*env) {
+        return 3;
+    }
+    int t = atoi(env);
+    return (t > 0) ? t : 3;
 }
 
 static void *alloc_pinned_pages(size_t size, int prot) {
@@ -163,7 +194,7 @@ static void *alloc_pinned_pages(size_t size, int prot) {
     return p;
 }
 
-int main(void) {
+static int run_enclave_trial(int trial_idx) {
     uintptr_t code_base = (uintptr_t)__enclave_start;
     size_t text_size = (uintptr_t)__enclave_text_end - (uintptr_t)__enclave_start;
     uintptr_t data_base = (uintptr_t)__enclave_data_start;
@@ -171,36 +202,30 @@ int main(void) {
     size_t code_size = (uintptr_t)__enclave_end - (uintptr_t)__enclave_start;
     size_t stack_size = 8 * PAGESIZE;
 
-    printf("\n=======================================================\n");
-    printf("  BEEBS-LINUX: %s (SPEAR-V ENCLAVE, mode=%d, do_ppage=1, W^X)\n",
-           BENCH_NAME, SPEARV_TAG_MODE);
-    printf("  Enclave RX: %p - %p (%zu bytes) | RW: %p - %p (%zu bytes)\n",
-           (void *)code_base, (void *)__enclave_text_end, text_size,
-           (void *)data_base, (void *)__enclave_end, data_size);
-    printf("=======================================================\n");
+    g_trial_idx = trial_idx;
 
     /* Enforce strict W^X on enclave pages, non-THP, resident and locked */
     madvise((void *)code_base, code_size, MADV_NOHUGEPAGE);
     if (text_size > 0 &&
         mprotect((void *)code_base, text_size, PROT_READ | PROT_EXEC) != 0) {
         perror("mprotect RX");
-        return 1;
+        return 0;
     }
     if (data_size > 0 &&
         mprotect((void *)data_base, data_size, PROT_READ | PROT_WRITE) != 0) {
         perror("mprotect RW");
-        return 1;
+        return 0;
     }
     if (mlock((void *)code_base, code_size) != 0) {
         perror("mlock enclave");
-        return 1;
+        return 0;
     }
     __builtin___clear_cache((char *)code_base, (char *)code_base + text_size);
 
     void *statuspage = alloc_pinned_pages(PAGESIZE, PROT_READ | PROT_WRITE);
     void *stack_mem  = alloc_pinned_pages(stack_size, PROT_READ | PROT_WRITE);
     if (!statuspage || !stack_mem) {
-        return 1;
+        return 0;
     }
 
     /* Flush stdio BEFORE ECREATE so no syscall/page-table write occurs while do_ppage=1 */
@@ -211,7 +236,7 @@ int main(void) {
     args.desired_time = 0;
     args.do_ppage = 1;
 
-    uint64_t t0 = get_cycles();
+    uint64_t create_start = get_cycles();
     uint64_t rc_create = sm_call7(
         ECREATE,
         (uint64_t)statuspage,
@@ -221,21 +246,18 @@ int main(void) {
         code_size,
         (uint64_t)&args
     );
-    uint64_t cyc_ecreate = get_cycles() - t0;
+    uint64_t create_end = get_cycles();
     if (rc_create != 0) {
         fprintf(stderr, "FAIL: ECREATE returned %lu\n", (unsigned long)rc_create);
-        return 1;
+        return 0;
     }
 
+    uint64_t run_start = get_cycles();
     uint64_t packed_ret = sm_call2(EENTER, (uint64_t)statuspage);
 
-    int correct = (int)((packed_ret >> 63) & 1);
-    int result  = (int)((packed_ret >> 48) & 0x7fff);
-    uint64_t total_cycles = packed_ret & 0xffffffffffffULL;
-
-    t0 = get_cycles();
+    uint64_t teardown_start = get_cycles();
     uint64_t rc_destroy = sm_call2(EDESTROY, (uint64_t)statuspage);
-    uint64_t cyc_edestroy = get_cycles() - t0;
+    uint64_t teardown_end = get_cycles();
 
     munlock((void *)code_base, code_size);
     munlock(statuspage, PAGESIZE);
@@ -243,11 +265,75 @@ int main(void) {
     munmap(statuspage, PAGESIZE);
     munmap(stack_mem, stack_size);
 
-    printf("[Lifecycle] ECREATE=%lu cyc | EDESTROY=%lu cyc\n",
-           (unsigned long)cyc_ecreate,
-           (unsigned long)cyc_edestroy);
-    printf("[BEEBS-LINUX-SPEARV] Result=%d Verification=%s Cycles=%lu\n",
-           result, correct ? "PASSED" : "FAILED", (unsigned long)total_cycles);
+    int correct = (int)((packed_ret >> 63) & 1);
+    if (trial_idx > 0) {
+        uint64_t start_lo    = (packed_ret >> 47) & 0xFFFFULL;
+        uint64_t first_touch = (packed_ret >> 24) & 0x7FFFFFULL;
+        uint64_t steady      = packed_ret & 0xFFFFFFULL;
 
-    return (correct == 1 && rc_destroy == 0) ? 0 : 1;
+        uint64_t boot_cycles  = (start_lo - (run_start & 0xFFFFULL)) & 0xFFFFULL;
+        uint64_t start_cycles = run_start + boot_cycles;
+        uint64_t split_cycles = start_cycles + first_touch;
+        uint64_t end_cycles   = split_cycles + steady;
+        uint64_t total_cycles = first_touch + steady;
+
+        printf("[BEEBS] iters=%d start_cycles=%lu split_cycles=%lu end_cycles=%lu "
+               "first_touch_cycles=%lu steady_cycles=%lu bench_cycles=%lu\n",
+               BENCH_ITERS,
+               (unsigned long)start_cycles,
+               (unsigned long)split_cycles,
+               (unsigned long)end_cycles,
+               (unsigned long)first_touch,
+               (unsigned long)steady,
+               (unsigned long)total_cycles);
+        printf("[SPEARV] ./beebs-%s create_cycles=%lu run_start_cycles=%lu teardown_cycles=%lu\n",
+               BENCH_NAME,
+               (unsigned long)(create_end - create_start),
+               (unsigned long)run_start,
+               (unsigned long)(teardown_end - teardown_start));
+        fflush(stdout);
+    }
+
+    return (correct == 1 && rc_destroy == 0);
+}
+
+static int run_enclave_in_child(int trial_idx) {
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid < 0) {
+        perror("fork");
+        return 0;
+    }
+    if (pid == 0) {
+        int ok = run_enclave_trial(trial_idx);
+        _exit(ok ? 0 : 1);
+    }
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) {
+        return 0;
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+int main(void) {
+    int trials = get_trials();
+
+    /* Warm-up enclave lifecycle */
+    if (!run_enclave_in_child(0)) {
+        fprintf(stderr, "[FAIL] ./beebs-%s: enclave warm-up failed\n", BENCH_NAME);
+        return 1;
+    }
+
+    for (int t = 1; t <= trials; t++) {
+        printf("[MODE] EAPP ./beebs-%s trial=%d/%d\n", BENCH_NAME, t, trials);
+        fflush(stdout);
+        if (!run_enclave_in_child(t)) {
+            fprintf(stderr, "[FAIL] ./beebs-%s: enclave trial %d/%d failed\n", BENCH_NAME, t, trials);
+            return 1;
+        }
+    }
+
+    printf("[PASS] ./beebs-%s\n", BENCH_NAME);
+    fflush(stdout);
+    return 0;
 }

@@ -23,12 +23,13 @@ BENCHMARKS = [
 ]
 
 REPO_DIR = Path(__file__).resolve().parent.parent.parent.parent
+SPEARV_DIR = REPO_DIR / "spearv"
 GEM5_BIN = REPO_DIR / "gem5/build/RISCV/gem5.opt"
-BOARD_SCRIPT = REPO_DIR / "spearv/runtime/spearv-linux.py"
-KERNEL_BIN = REPO_DIR / "images/bbl"
-DISK_IMAGE = REPO_DIR / "images/rootfs.ext2"
-CKPT_DIR = REPO_DIR / "checkpoints/booted"
-OUT_ROOT = REPO_DIR / "m5out/beebs/linux"
+BOARD_SCRIPT = SPEARV_DIR / "runtime/spearv-linux.py"
+KERNEL_BIN = SPEARV_DIR / "images/bbl"
+DISK_IMAGE = SPEARV_DIR / "images/rootfs.ext2"
+CKPT_DIR = SPEARV_DIR / "checkpoints/booted"
+OUT_ROOT = SPEARV_DIR / "m5out/beebs/linux"
 
 
 def parse_stats(stats_file: Path) -> dict:

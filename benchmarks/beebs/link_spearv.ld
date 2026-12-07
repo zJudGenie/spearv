@@ -47,19 +47,19 @@ SECTIONS
   _enclave_code_start = .;
   .enclave.text : {
     *(.text.enclave_entry)
-    *main_beebs_*.o(.text*)
+    *main_*.o(.text* .rodata* .srodata*)
     *support.o(.text* .rodata* .srodata*)
     *bench_target.o(.text* .rodata* .srodata*)
   }
   . = ALIGN(0x1000);
   .enclave.data : {
-    *main_beebs_*.o(.data* .sdata*)
+    *main_*.o(.data* .sdata*)
     *support.o(.data* .sdata*)
     *bench_target.o(.data* .sdata*)
   }
   . = ALIGN(0x1000);
   .enclave.bss : {
-    *main_beebs_*.o(.bss* .sbss* COMMON)
+    *main_*.o(.bss* .sbss* COMMON)
     *support.o(.bss* .sbss* COMMON)
     *bench_target.o(.bss* .sbss* COMMON)
   }

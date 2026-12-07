@@ -17,6 +17,7 @@ SECTIONS
   __enclave_text_end = .;
   __enclave_data_start = .;
   .enclave.data : ALIGN(0x1000) {
+    *(.data.enclave*)
     *support_linux.o(.data* .sdata*)
     *_linux_bench.o(.data* .sdata*)
   }

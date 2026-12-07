@@ -24,7 +24,7 @@ echo "  Selected: ${RUN_LIST[*]}"
 echo "  CPU Model: ${CPU_MODEL} | Tag Mode: ${TAG_MODE}"
 echo "======================================================="
 
-echo "[1/3] Compiling BEEBS benchmarks..."
+echo "[1/2] Compiling BEEBS benchmarks..."
 make -C "${BASE_DIR}" -j4 TAG_MODE="${TAG_MODE}" "${RUN_LIST[@]}"
 
 for bm in "${RUN_LIST[@]}"; do
@@ -33,23 +33,20 @@ for bm in "${RUN_LIST[@]}"; do
     echo ">>> Running BEEBS Benchmark: $bm"
     echo "-------------------------------------------------------"
 
-    OUT_BASE="${WORKSPACE}/m5out/beebs/baremetal/beebs_${bm}_baseline_${CPU_MODEL}"
-    OUT_SPEAR="${WORKSPACE}/m5out/beebs/baremetal/beebs_${bm}_spearv_${CPU_MODEL}_${TAG_MODE}"
+    OUT_BASE="${WORKSPACE}/spearv/m5out/beebs/baremetal/beebs_${bm}_baseline_${CPU_MODEL}"
+    OUT_SPEAR="${WORKSPACE}/spearv/m5out/beebs/baremetal/beebs_${bm}_spearv_${CPU_MODEL}_${TAG_MODE}"
 
     rm -rf "${OUT_BASE}" "${OUT_SPEAR}"
     mkdir -p "${OUT_BASE}" "${OUT_SPEAR}"
 
-    echo "[2/3] Simulating Baseline & SPEAR-V on gem5 (${CPU_MODEL^^} CPU)..."
+    echo "[2/2] Simulating Baseline & SPEAR-V on gem5 (${CPU_MODEL^^} CPU)..."
     "${GEM5_BIN}" -d "${OUT_BASE}" "${RUNSUPPORT_DIR}/run_timing.py" \
-      --cpu "${CPU_MODEL}" "${BASE_DIR}/build/beebs_${bm}_baseline.elf"
+      --cpu "${CPU_MODEL}" "${BASE_DIR}/build/beebs_${bm}_baseline.elf" \
+      | tee "${OUT_BASE}/terminal.log"
 
     "${GEM5_BIN}" -d "${OUT_SPEAR}" "${RUNSUPPORT_DIR}/run_timing.py" \
-      --cpu "${CPU_MODEL}" "${BASE_DIR}/build/beebs_${bm}_spearv.elf"
-
-    echo "[3/3] Overhead Evaluation for $bm (Baseline vs SPEAR-V ${TAG_MODE}):"
-    python3 "${WORKSPACE}/runsupport/evaluate_overhead.py" \
-      "${OUT_BASE}/stats.txt" \
-      "${OUT_SPEAR}/stats.txt"
+      --cpu "${CPU_MODEL}" "${BASE_DIR}/build/beebs_${bm}_spearv.elf" \
+      | tee "${OUT_SPEAR}/terminal.log"
 done
 
 echo "======================================================="

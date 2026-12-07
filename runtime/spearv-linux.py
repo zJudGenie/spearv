@@ -132,6 +132,7 @@ baseline_board_path = Path(__file__).resolve().parent / "baseline-board.py"
 _baseline_ns = run_path(str(baseline_board_path))
 BaselineBoard = _baseline_ns["BaselineBoard"]
 BaselineDDR3_1600_8x8 = _baseline_ns["BaselineDDR3_1600_8x8"]
+EightWayPrivateL1CacheHierarchy = _baseline_ns["EightWayPrivateL1CacheHierarchy"]
 
 
 class SpearVBoard(BaselineBoard):
@@ -166,7 +167,10 @@ class SpearVAtomicBoard(RiscvBoard):
             clk_freq="1GHz",
             processor=processor,
             memory=memory,
-            cache_hierarchy=NoCache(),
+            cache_hierarchy=EightWayPrivateL1CacheHierarchy(
+                l1i_size="32KiB",
+                l1d_size="32KiB",
+            ),
         )
         self._spearv_dtb_addr = dtb_addr
 
