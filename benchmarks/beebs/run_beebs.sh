@@ -25,7 +25,7 @@ echo "  CPU Model: ${CPU_MODEL} | Tag Mode: ${TAG_MODE}"
 echo "======================================================="
 
 echo "[1/2] Compiling BEEBS benchmarks..."
-make -C "${BASE_DIR}" -j4 TAG_MODE="${TAG_MODE}" "${RUN_LIST[@]}"
+make -C "${BASE_DIR}" -j"${JOBS:-3}" TAG_MODE="${TAG_MODE}" "${RUN_LIST[@]}"
 
 for bm in "${RUN_LIST[@]}"; do
     echo ""

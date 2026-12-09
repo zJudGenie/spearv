@@ -9,7 +9,9 @@ SECTIONS
 
   .enclave.text : ALIGN(0x1000) {
     *(.text.enclave_entry)
+    . = ALIGN(64);
     *support_linux.o(.text* .rodata* .srodata*)
+    . = ALIGN(64);
     *_linux_bench.o(.text* .rodata* .srodata*)
   }
 
@@ -18,14 +20,16 @@ SECTIONS
   __enclave_data_start = .;
   .enclave.data : ALIGN(0x1000) {
     *(.data.enclave*)
+    . = ALIGN(64);
     *support_linux.o(.data* .sdata*)
+    . = ALIGN(64);
     *_linux_bench.o(.data* .sdata*)
   }
 
-  . = ALIGN(0x1000);
-  .enclave.bss : ALIGN(0x1000) {
-    *support_linux.o(.bss* .sbss* COMMON)
+  .enclave.bss : ALIGN(64) {
     *_linux_bench.o(.bss* .sbss* COMMON)
+    . = ALIGN(64);
+    *support_linux.o(.bss* .sbss* COMMON)
   }
 
   . = ALIGN(0x1000);

@@ -25,7 +25,7 @@ DL_DIR="${WORK_DIR}/dl"
 BBL_BUILD_DIR="${WORK_DIR}/bbl-build"
 IMAGES_DIR="${IMAGES_DIR:-${REPO_DIR}/images}"
 DEFCONFIG="${DEFCONFIG:-riscv64_generic_defconfig}"
-JOBS="${JOBS:-$(nproc)}"
+JOBS="${JOBS:-3}"
 
 CLEAN=0
 DEFCONFIG_ONLY=0
@@ -37,7 +37,7 @@ Usage: $(basename "$0") [options] [buildroot-make-targets...]
 
 Options:
   --work-dir DIR     Space-free working directory (default: \$HOME/Scaricati/spearv-br-build)
-  --jobs N           Parallelism for package builds (default: nproc = ${JOBS})
+  --jobs N           Parallelism for package builds (default: ${JOBS})
   --clean            Remove previous Buildroot & BBL output directories before building
   --defconfig-only   Sync and configure Buildroot, but do not run the build
   -h, --help         Show this help message
@@ -167,7 +167,7 @@ mkdir -p "${BBL_BUILD_DIR}"
         --with-abi=lp64d \
         --with-payload="${VMLINUX_PATH}" \
         --disable-logo
-    make -j"${JOBS}" CPPFLAGS="-DDEBUG_TAG=0" bbl
+    CFLAGS="-DDEBUG_TAG=0" make -j"${JOBS}" bbl
 )
 
 echo "==> Copying boot artifacts to ${IMAGES_DIR}"
@@ -181,7 +181,12 @@ echo ""
 echo "==> Build complete! Artifacts copied to: ${IMAGES_DIR}"
 ls -lh "${IMAGES_DIR}/bbl" "${IMAGES_DIR}/vmlinux" "${IMAGES_DIR}/rootfs.ext2"
 echo ""
-echo "To boot Linux with SPEAR-V BBL on gem5:"
+echo "To create a fast boot checkpoint with atomic CPU:"
+echo "  ./spearv/checkpoints/create_checkpoint.sh"
+echo ""
+echo "To restore and evaluate on minor CPU:"
 echo "  ./gem5/build/RISCV/gem5.opt spearv/runtime/spearv-linux.py \\"
-echo "    --kernel images/bbl \\"
-echo "    --disk-image images/rootfs.ext2"
+echo "    --cpu minor \\"
+echo "    --checkpoint spearv/checkpoints/booted \\"
+echo "    --kernel spearv/images/bbl \\"
+echo "    --disk-image spearv/images/rootfs.ext2"

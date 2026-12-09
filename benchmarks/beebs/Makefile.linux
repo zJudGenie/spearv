@@ -20,11 +20,11 @@ ITERS_tarai      := 400
 ITERS_statemate  := 150
 ITERS_qsort      := 150
 
-CFLAGS     := -march=rv64gc -mabi=lp64d -O1 -fno-pic -mcmodel=medany \
+CFLAGS     := -march=rv64imafd -mabi=lp64d -Os -g0 -DNDEBUG -fno-pic -mcmodel=medany \
               -fno-stack-protector -fno-common -falign-functions=64 \
               -I. -I$(RUNSUPPORT_DIR) -include config.h -DSPEARV_TAG_MODE=$(TAG_MODE)
 LDFLAGS_SV := -no-pie -Wl,--no-relax -Wl,-T,link_linux_enclave.lds
-LDFLAGS_BL := -no-pie -Wl,--no-relax
+LDFLAGS_BL := -no-pie -Wl,--no-relax -Wl,-T,link_linux_enclave.lds
 
 BASELINE_BINS := $(patsubst %,$(OUT_DIR)/beebs_%_baseline,$(BENCHMARKS))
 SPEARV_BINS   := $(patsubst %,$(OUT_DIR)/beebs_%_spearv,$(BENCHMARKS))
@@ -41,7 +41,7 @@ $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
 
 $(BUILD_DIR)/support_linux.o: support.c | $(BUILD_DIR)
-	$(CROSS_GCC) $(CFLAGS) -c $< -o $@
+	$(CROSS_GCC) $(CFLAGS) -fno-tree-loop-distribute-patterns -c $< -o $@
 
 .SECONDEXPANSION:
 $(BUILD_DIR)/dijkstra_linux_bench.o: beebs/src/dijkstra/dijkstra_small.c | $(BUILD_DIR)

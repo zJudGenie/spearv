@@ -4,15 +4,34 @@ import argparse
 from pathlib import Path
 from runpy import run_path
 
-from m5.objects import RiscvBareMetal, RiscvSemihosting
+from m5.objects import RiscvBareMetal, RiscvISA, RiscvSemihosting
 
 from gem5.resources.resource import DiskImageResource
 from gem5.simulate.simulator import Simulator
 
+def load_baseline_board(path: Path):
+    """Load BaselineBoard, stripping sPMP-only parameters when absent in gem5."""
+    if "enable_Sspmp" in RiscvISA._params:
+        return run_path(str(path))["BaselineBoard"]
+    spmp_tokens = (
+        "enable_Sspmp",
+        "enable_Sspmpen",
+        "enable_Smpmpdeleg",
+        "cpu.mmu.spmp",
+    )
+    src = "".join(
+        line
+        for line in path.read_text().splitlines(keepends=True)
+        if not any(tok in line for tok in spmp_tokens)
+    )
+    ns = {"__file__": str(path)}
+    exec(compile(src, str(path), "exec"), ns)
+    return ns["BaselineBoard"]
+
+
 # Load the shared BaselineBoard from baseline-board.py
 baseline_board_path = Path(__file__).resolve().parent / "baseline-board.py"
-_baseline_ns = run_path(str(baseline_board_path))
-BaselineBoard = _baseline_ns["BaselineBoard"]
+BaselineBoard = load_baseline_board(baseline_board_path)
 
 
 class BareMetalBaselineBoard(BaselineBoard):

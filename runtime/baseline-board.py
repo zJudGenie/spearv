@@ -6,7 +6,10 @@ including Zba/Zbb/Zbs, Svnapot, and Sscsrind; this is not a strict RV64GC ISA.
 """
 
 from m5.objects import RiscvISA
-from m5.objects.RiscvCPU import RiscvMinorCPU
+from m5.objects.RiscvCPU import (
+    RiscvAtomicSimpleCPU,
+    RiscvMinorCPU,
+)
 
 from gem5.components.boards.riscv_board import RiscvBoard
 from gem5.components.cachehierarchies.classic.private_l1_cache_hierarchy import (
@@ -38,9 +41,28 @@ class EightWayPrivateL1CacheHierarchy(PrivateL1CacheHierarchy):
 class BaselineBoard(RiscvBoard):
     """One-hart full-system board matching the common evaluation baseline."""
 
-    def __init__(self) -> None:
-        """Build the fixed 1 GHz processor, cache, and memory configuration."""
-        cpu = RiscvMinorCPU(cpu_id=0)
+    def __init__(self, cpu_type: str = "minor") -> None:
+        """Build the 1 GHz processor, cache, and memory configuration.
+
+        Args:
+            cpu_type: Either 'minor' for timed evaluation on RiscvMinorCPU or
+                'atomic' for fast boot checkpoint creation on RiscvAtomicSimpleCPU.
+
+        Raises:
+            ValueError: If cpu_type is neither 'minor' nor 'atomic'.
+        """
+        if cpu_type == "minor":
+            cpu = RiscvMinorCPU(cpu_id=0)
+        elif cpu_type == "atomic":
+            # Keep the exact SimObject hierarchy and split L1 topology attached in
+            # ATOMIC mode so SystemXBar's snoop filter remains valid and dirty lines
+            # write back cleanly when m5.checkpoint() serializes for MinorCPU restore.
+            cpu = RiscvAtomicSimpleCPU(cpu_id=0)
+        else:
+            raise ValueError(
+                f"Unsupported cpu_type '{cpu_type}'; expected 'minor' or 'atomic'."
+            )
+
         cpu.isa = [
             RiscvISA(
                 riscv_type="RV64",
@@ -50,11 +72,15 @@ class BaselineBoard(RiscvBoard):
                 enable_Zicboz_fs=False,
                 enable_Zcd=True,
                 enable_Smrnmi=False,
+                enable_Sspmp=False,
+                enable_Sspmpen=False,
+                enable_Smpmpdeleg=False,
             )
         ]
         cpu.mmu.itb.size = 64
         cpu.mmu.dtb.size = 64
         cpu.mmu.pmp.pmp_entries = 16
+        cpu.mmu.spmp.spmp_entries = 0
 
         processor = BaseCPUProcessor(
             cores=[BaseCPUCore(core=cpu, isa=ISA.RISCV)]
